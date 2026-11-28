@@ -95,6 +95,7 @@ exec bash "${PACKAGER}" \
   --project-file VERSION \
   --project-file codegen_setup.c \
   --project-file codegen_setup.h \
+  --project-file scripts/psxrecomp_cli_fuzzy.py \
   --project-file README.md \
   --project-file LICENSE \
   --project-file THIRD_PARTY_NOTICES.md \
