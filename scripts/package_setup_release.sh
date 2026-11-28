@@ -142,6 +142,13 @@ if add:
     open(path, "w", encoding="utf-8", newline="\n").write(text)
     print("Excused %d stale test file(s) for overlay installs" % add.count("|"))
 PY
+  # The packager zipped the stage before the patch above, so rebuild the
+  # archive from the patched stage. Same bytes otherwise.
+  (
+    cd "${ROOT}/dist/stage-setup-${ARTIFACT_TAG}"
+    rm -f "../final-fantasy-viii-${RELEASE_VERSION}-${ARTIFACT_TAG}.zip"
+    zip -r -q "../final-fantasy-viii-${RELEASE_VERSION}-${ARTIFACT_TAG}.zip" .
+  )
 fi
 
 # Quiver's platform matcher only recognises win64 / win32 / win-x64 / win-x86
