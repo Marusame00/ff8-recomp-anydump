@@ -76,7 +76,7 @@ for _sym in psx_symbols.h psx_symbols_overlays.h; do
 done
 
 cd "${ROOT}"
-exec bash "${PACKAGER}" \
+bash "${PACKAGER}" \
   --root "${ROOT}" \
   --build-dir "${BUILD_DIR}" \
   --artifact "${ARTIFACT_TAG}" \
@@ -101,3 +101,13 @@ exec bash "${PACKAGER}" \
   --project-file THIRD_PARTY_NOTICES.md \
   --project-dir seeds \
   "${EXTRA_PROJECT[@]}"
+
+# Quiver's platform matcher only recognises win64 / win32 / win-x64 / win-x86
+# tokens, but the packager's README case needs the windows-* artifact tag, so
+# the archive is renamed after it is written. Same bytes, matcher-friendly name.
+ZIP_SRC="${ROOT}/dist/final-fantasy-viii-${RELEASE_VERSION}-${ARTIFACT_TAG}.zip"
+ZIP_DST="${ROOT}/dist/final-fantasy-viii-${RELEASE_VERSION}-win64.zip"
+if [[ -f "${ZIP_SRC}" && "${ZIP_SRC}" != "${ZIP_DST}" ]]; then
+  mv -f "${ZIP_SRC}" "${ZIP_DST}"
+  echo "Renamed for Quiver asset matching: $(basename "${ZIP_DST}")"
+fi
