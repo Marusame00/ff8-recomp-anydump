@@ -102,6 +102,48 @@ bash "${PACKAGER}" \
   --project-dir seeds \
   "${EXTRA_PROJECT[@]}"
 
+# Quiver (and any overlay installer) copies a new kit over the old folder
+# without deleting files the new kit no longer ships. Leftover test_*.c/.py
+# files then trip runtime/check_test_registration.cmake, which globs the disk
+# and refuses to configure: "emitters cmake configure failed". The guard
+# tolerates an entry for a file it does not ship, so excuse the known stale
+# names in the staged copy. Inert on a clean extract.
+STAGED_CHECK="${ROOT}/dist/stage-setup-${ARTIFACT_TAG}/psxrecomp/runtime/check_test_registration.cmake"
+if [[ -f "${STAGED_CHECK}" ]]; then
+  python3 - "${STAGED_CHECK}" <<'PY'
+import sys
+path = sys.argv[1]
+stale = [
+    "test_controller_policy_switch.c",
+    "test_fps_readout.c",
+    "test_savestate_admission.c",
+    "test_codegen_cli_native_toolchain.py",
+    "test_mdec_busy_output_drain.py",
+    "test_mingw_reproducible_link.py",
+    "test_runtime_config_packaging_guards.py",
+    "test_savestate_capture_boundary_guards.py",
+    "test_setup_package_archive_platform_copy.py",
+    "test_setup_package_bios_hint.py",
+    "test_setup_package_platform_copy.py",
+    "test_windows_rc_compiler_arg.py",
+    "test_compile_overlays_additive.py",
+]
+text = open(path, encoding="utf-8").read()
+marker = "set(PSXRECOMP_TESTS_NOT_REGISTERED"
+if marker not in text:
+    sys.exit(0)
+add = "".join(
+    '    "%s|leftover from an earlier kit; overlay installers do not delete it"\n' % n
+    for n in stale
+    if '"%s|' % n not in text
+)
+if add:
+    text = text.replace(marker, marker + "\n" + add.rstrip("\n"), 1)
+    open(path, "w", encoding="utf-8", newline="\n").write(text)
+    print("Excused %d stale test file(s) for overlay installs" % add.count("|"))
+PY
+fi
+
 # Quiver's platform matcher only recognises win64 / win32 / win-x64 / win-x86
 # tokens, but the packager's README case needs the windows-* artifact tag, so
 # the archive is renamed after it is written. Same bytes, matcher-friendly name.
