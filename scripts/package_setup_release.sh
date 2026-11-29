@@ -18,6 +18,14 @@ if [[ -z "${BUILD_DIR}" || -z "${ARTIFACT_TAG}" ]]; then
   exit 2
 fi
 
+# The packager's --version-env only exports into that child process, so this
+# script reads VERSION itself for the archive name and the Quiver rename.
+RELEASE_VERSION="$(tr -d '[:space:]' < "${ROOT}/VERSION")"
+if [[ -z "${RELEASE_VERSION}" ]]; then
+  echo "error: ${ROOT}/VERSION is empty" >&2
+  exit 2
+fi
+
 # mods/ is staged by the framework packager by default (catalog next to the
 # exe, plus the source catalog for the setup-host rebuild) -- no flag needed.
 # --project-dir src ships game-owned trusted-plugin sources; CMakeLists.txt
