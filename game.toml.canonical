@@ -1,0 +1,81 @@
+
+[game]
+name = "Final Fantasy VIII"
+id = "SLUS-00892"
+players = 1
+exe = "disc/SLUS_008.92"
+disc = "I:/roms/psx/FF8 Internet Archive cue extract/Final Fantasy Viii (USA) (Disc 1).cue"
+load_address = "0x80010000"
+entry_pc = "0x80011534"
+text_size = "0x00190800"
+stack_base = "0x801FFFF0"
+discs = ["I:/roms/psx/FF8 Internet Archive cue extract/Final Fantasy Viii (USA) (Disc 1).cue", "I:/roms/psx/FF8 Internet Archive cue extract/Final Fantasy Viii (USA) (Disc 2).cue", "I:/roms/psx/FF8 Internet Archive cue extract/Final Fantasy Viii (USA) (Disc 3).cue", "I:/roms/psx/FF8 Internet Archive cue extract/Final Fantasy Viii (USA) (Disc 4).cue"]
+disc_serials = ["SLUS-00892", "SLUS-00908", "SLUS-00909", "SLUS-00910"]
+
+[prepare_disc]
+out_dir = "disc"
+bin_name = "Final Fantasy VIII (USA) (Disc 1).bin"
+cue_name = "Final Fantasy VIII (USA) (Disc 1).cue"
+boot_exe = "SLUS_008.92"
+accept_unverified_disc = true
+known_sizes = [732271680, 692932128, 721356048, 694475040]
+known_md5 = [
+  "50d5b62e81b5369f18c8a145af716af9",
+  "2ae4e2022d376a0775e66369de96dc59",
+  "58461d8ea573b990c7bbcc32d0feb8a8",
+  "5a83d022aa592d4e91c02943467d1fd6",
+  "d547dcbc898debdc03dcdd0d75f4bd1f",
+  "70bbcabcec0e6d93358dcc3c2166a92b",
+  "e0f2df3e63d54247a2e5c4a9f2673ef8",
+  "c17efebed72a812e8ab53a4036a5e9d2",
+]
+known_sha1 = [
+  "5028a4f815a50d6ffe16f9c3e44ec6235a81f3f5",
+  "2af26ce916c1b5bbb74fbacb0a8ca1a5171dc510",
+  "9417003499803d9a9c3d26783570a967b0e4fba2",
+  "68a3e8e96eb63018f728014a8044959bcb1b2272",
+  "4d62a8dc24de71b3642e3a0967a2fad1f05b7a35",
+  "55bb834092dd2cdaaf3d360499030840d7757974",
+  "3a3f5bb3fcb0482aea06a420db11b19571440e1c",
+  "cf5e1fedaf2d2609ba7692ddd6143b65c9b7786e",
+]
+known_crc32 = [
+  "2691d2de",
+  "e3eb68df",
+  "d38ee91e",
+  "6cfb6adf",
+]
+
+[recompiler]
+bios_config = "psxrecomp/bios/SCPH1001.toml"
+seeds = "seeds/ghidra_funcs.txt"
+out_dir = "generated-canonical"
+strict = true
+
+[runtime]
+window_title = "Final Fantasy VIII Recompiled"
+memcard_dir = "saves"
+bios_hle = false
+openbios = false
+overlay_cache = true
+
+[audio]
+buffer_ms = 60
+
+[video]
+renderer = "opengl"
+aspect_ratio = "4:3"
+
+[controller]
+default_mode = "digital"
+
+[netplay]
+required_disc_fps = [
+    "9dd08e2b22ad97fd6be0efbb4ec7e8ae02abc8b4655df2ed279861b422f63434",
+    "b86dd97f2c508359899e08959e2942abdb036f53d347369e2bfbe8f29d4cdd2b",
+    "1a851c2de74828327a8e3ed9b304d9048e9b145ff69f39568b08bc9c41d05076",
+    "407c370d448a5659711f50b8e419257bbc4d63a5caac478b44430c0ea3da7b05",
+]
+require_cue = true
+required_tracks = 1
+required_disc_fp = "9dd08e2b22ad97fd6be0efbb4ec7e8ae02abc8b4655df2ed279861b422f63434"

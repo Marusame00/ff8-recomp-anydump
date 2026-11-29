@@ -1,0 +1,16 @@
+diff --git a/src/recomp_launcher.h b/src/recomp_launcher.h
+index 72ed5a6..e0fdd60 100644
+--- a/src/recomp_launcher.h
++++ b/src/recomp_launcher.h
+@@ -1690,6 +1690,11 @@ typedef struct RecompLauncherCDiscVerify {
+      * ("" when nothing was read), never the serial the build expects. */
+     int  serial_status;         // RECOMP_SERIAL_*
+     char expected_serials[96];  // what this build lists, e.g. "SLES-03396"; "" if unknown
++    /* Appended for ABI (memset 0 = a host that does not say). Lets a caller
++     * see why a non-canonical dump did or did not raise the amber badge. */
++    int      crc_computed;      // 1 = the image CRC32 was streamed
++    unsigned crc;               // that CRC32, valid when crc_computed
++    int      crc_in_known_list; // 1 = crc appears in [prepare_disc] known_crc32
+ } RecompLauncherCDiscVerify;
+ 
+ /* Host BIOS check for the first-run setup wizard (has_bios games). */

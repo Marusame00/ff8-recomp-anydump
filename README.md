@@ -13,6 +13,20 @@ The package contains no game disc, retail BIOS, generated retail game code, or s
 
 ## What this fork changes
 
+> ### Warning: use a canonical dump
+>
+> Setup accepts any working dump of the USA release, but **only the canonical
+> dumps are known to be safe**. On a non-canonical rip, overlay-heavy scenes —
+> notably **Draw in battle** — can crash the game outright. The launcher shows
+> an amber "Disc verified (warnings)" badge and a "Disc is not the canonical
+> dump" notice when your disc is not one of the dumps this build was made for.
+> It still lets you play; it does not refuse.
+>
+> The canonical set is the Internet Archive rip, whose four discs match
+> `[prepare_disc] known_md5` / `known_sha1` / `known_crc32` in `game.toml`
+> exactly. Verified 2026-11-29: with the canonical discs, Draw does not crash;
+> with a different rip of the same game, it does.
+
 **The disc check accepts any working dump of the USA release.** Upstream `verify_disc_path` raises `disc digests not in prepare_disc.known_*` and exits 3 unless the data track's MD5 or SHA-1 appears in `[prepare_disc] known_md5` / `known_sha1`, which lists exactly one Redump rip per disc. A different rip of the same game — same boot EXE, same sizes — was refused. This fork:
 
 - adds `[prepare_disc] accept_unverified_disc` (default off) to `game.toml`;
@@ -30,6 +44,8 @@ The ISO9660 header, boot serial and boot EXE checks are untouched. A disc that i
 Latest release: v0.1.5, built on upstream v0.1.4 (psxrecomp pin I 0.1.23).
 
 - Windows x64 only. Linux x64 and macOS kits are not produced by this fork.
+- **Non-canonical dumps can crash in Draw.** The relaxed disc path lets you
+  play, but overlay-heavy scenes are only known-good on the canonical set.
 - Verified on Windows x64 with the `cmake-clang-v1` toolchain: `generate` exit 0 (36 shards, 1,883 dispatch entries), `rebuild` exit 0, launcher reports "Disc verified" with serial `SLUS-00892`, and PLAY boots BIOS LLE `SCPH-1001` through to `game_entry` with the intro rendering.
 - Not claimed: full-game completion, audio fidelity or multiplayer. Upstream's replay check compares memory, not the picture, and is not a play test.
 

@@ -24,16 +24,24 @@ known_md5 = [
   "2ae4e2022d376a0775e66369de96dc59",
   "58461d8ea573b990c7bbcc32d0feb8a8",
   "5a83d022aa592d4e91c02943467d1fd6",
-  "d547dcbc898debdc03dcdd0d75f4bd1f",
-  "70bbcabcec0e6d93358dcc3c2166a92b",
-  "e0f2df3e63d54247a2e5c4a9f2673ef8",
-  "c17efebed72a812e8ab53a4036a5e9d2",
 ]
 known_sha1 = [
   "5028a4f815a50d6ffe16f9c3e44ec6235a81f3f5",
   "2af26ce916c1b5bbb74fbacb0a8ca1a5171dc510",
   "9417003499803d9a9c3d26783570a967b0e4fba2",
   "68a3e8e96eb63018f728014a8044959bcb1b2272",
+]
+# Known-buggy dumps. These are the same game and pass every identity check, but
+# using Draw in battle killed the process at 0x800DB6AC on this set. They are
+# NOT listed in known_md5/known_sha1 above, so setup warns and the launcher
+# shows an amber "Disc verified (warnings)" badge. Kept here for diagnosis.
+known_buggy_md5 = [
+  "d547dcbc898debdc03dcdd0d75f4bd1f",
+  "70bbcabcec0e6d93358dcc3c2166a92b",
+  "e0f2df3e63d54247a2e5c4a9f2673ef8",
+  "c17efebed72a812e8ab53a4036a5e9d2",
+]
+known_buggy_sha1 = [
   "4d62a8dc24de71b3642e3a0967a2fad1f05b7a35",
   "55bb834092dd2cdaaf3d360499030840d7757974",
   "3a3f5bb3fcb0482aea06a420db11b19571440e1c",

@@ -1,0 +1,156 @@
+diff --git a/recompiler/src/config_loader.cpp b/recompiler/src/config_loader.cpp
+index e71ac4b4..45e1efc7 100644
+--- a/recompiler/src/config_loader.cpp
++++ b/recompiler/src/config_loader.cpp
+@@ -1945,6 +1945,17 @@ GameConfig load_game_config(const fs::path& config_path_in) {
+         for (char& c : disc_sha1) c = (char)std::tolower((unsigned char)c);
+     }
+ 
++    // [prepare_disc] known_crc32: every CRC32 this kit accepts. Only the
++    // launcher badge uses it, to warn (never refuse) on a non-canonical rip.
++    std::vector<uint32_t> known_disc_crc32;
++    if (cfg.contains("prepare_disc")) {
++        const toml::value& pd = toml::find(cfg, "prepare_disc");
++        if (pd.contains("known_crc32"))
++            for (const auto& a : toml::find<std::vector<std::string>>(pd, "known_crc32"))
++                known_disc_crc32.push_back(
++                    parse_hex(a, "prepare_disc.known_crc32"));
++    }
++
+     // Mandatory original content, independent of selected mods.
+     auto required_hashes = [&](const char* key) {
+         std::vector<std::string> hashes;
+@@ -3043,6 +3054,7 @@ GameConfig load_game_config(const fs::path& config_path_in) {
+         /*has_disc_crc*/     has_disc_crc,
+         /*disc_crc*/         disc_crc,
+         /*disc_sha1*/        disc_sha1,
++        /*known_disc_crc32*/ known_disc_crc32,
+         /*required_disc_sha256*/ required_disc_sha256,
+         /*required_disc_fps*/ required_disc_fps,
+         /*netplay_require_cue*/ netplay_require_cue,
+diff --git a/recompiler/src/config_loader.h b/recompiler/src/config_loader.h
+index 03bfc71f..d49c090d 100644
+--- a/recompiler/src/config_loader.h
++++ b/recompiler/src/config_loader.h
+@@ -1085,6 +1085,12 @@ struct GameConfig {
+     bool                  has_disc_crc = false;
+     uint32_t              disc_crc = 0;
+     std::string           disc_sha1;
++    // Every CRC32 the kit accepts for this title, from [prepare_disc]
++    // known_crc32. Used only to WARN (never refuse) when the selected disc is
++    // not one of the canonical dumps: non-canonical rips are prone to crashes
++    // in overlay-heavy scenes, so the launcher shows an amber verdict instead
++    // of a clean "Disc verified".
++    std::vector<uint32_t> known_disc_crc32;
+     // Mandatory original-disc SHA-256 allowlist, independent of mods. An absent
+     // key leaves older titles unchanged; a present key must name valid hashes.
+     std::vector<std::string> required_disc_sha256;
+diff --git a/runtime/src/main.cpp b/runtime/src/main.cpp
+index 2b9f7ba7..1b9f7a5e 100644
+--- a/runtime/src/main.cpp
++++ b/runtime/src/main.cpp
+@@ -12413,6 +12413,9 @@ namespace {
+     std::string g_lnch_expected_serial;
+     uint32_t    g_lnch_expected_crc  = 0;
+     bool        g_lnch_has_crc       = false;
++    /* Every CRC32 the kit accepts ([prepare_disc] known_crc32). Drives the
++     * amber "not the canonical dump" badge; never refuses a disc. */
++    std::vector<uint32_t> g_lnch_known_crc32;
+     const char* g_lnch_argv0         = nullptr;
+     bool        g_lnch_netplay_available = false;
+     /* True when this process can turn a player's retail dump into a linked
+@@ -12727,7 +12730,8 @@ namespace {
+             netplay_expect_for_disc(std::filesystem::path(disc_path));
+         PSXRecompV4::DiscIdentity id = PSXRecompV4::identify_disc(
+             disc_path, expect_serial, g_lnch_expected_crc,
+-            g_lnch_has_crc, /*compute_crc*/ g_lnch_has_crc,
++            g_lnch_has_crc,
++            /*compute_crc*/ g_lnch_has_crc || !g_lnch_known_crc32.empty(),
+             g_lnch_netplay_available ? &np_expect : nullptr);
+         const std::string& serial = !id.detected_serial.empty()
+             ? id.detected_serial : expect_serial;
+@@ -12809,6 +12813,25 @@ namespace {
+         else if (g_lnch_netplay_available && !id.netplay_ok)         out->verdict = 2; // TOC/cue
+         else                                                          out->verdict = 1; // ok
+         if (out->verdict == 1 && !id.sbi_warning.empty()) out->verdict = 2;
++        /* Non-canonical rip: warn, never refuse. Overlay-heavy scenes such as
++         * FF8's Draw are known to crash on dumps that are not the canonical
++         * set, so the badge goes amber instead of a clean "Disc verified". */
++        if (out->verdict == 1 && id.crc_computed && !g_lnch_known_crc32.empty() &&
++            std::find(g_lnch_known_crc32.begin(), g_lnch_known_crc32.end(),
++                      id.crc) == g_lnch_known_crc32.end()) {
++            out->verdict = 2;
++            launcher_warning(
++                "Disc is not the canonical dump",
++                "This disc is not one of the dumps this build was made for. "
++                "It will run, but overlay-heavy scenes such as Draw may crash. "
++                "Use a canonical dump of the USA release to avoid this.");
++        }
++        out->crc_computed = id.crc_computed ? 1 : 0;
++        out->crc = id.crc;
++        out->crc_in_known_list =
++            (id.crc_computed && !g_lnch_known_crc32.empty() &&
++             std::find(g_lnch_known_crc32.begin(), g_lnch_known_crc32.end(),
++                       id.crc) != g_lnch_known_crc32.end()) ? 1 : 0;
+         const auto resolved = PSXRecompV4::resolve_disc_path(disc_path);
+         const auto companion = PSXRecompV4::check_sbi_setup(resolved.data, resolved.mount);
+ #if defined(RECOMP_LAUNCHER_HAS_SBI_STATUS)
+@@ -19469,6 +19492,9 @@ int main(int argc, char** argv) {
+     int         game_players = 1;     /* game.toml [game] players; launcher hides the P2 row when 1 */
+     bool        game_has_disc_crc = false;
+     uint32_t    game_disc_crc     = 0;
++    /* [prepare_disc] known_crc32: every CRC32 this kit accepts. Drives the
++     * amber "not the canonical dump" badge; never refuses a disc. */
++    std::vector<uint32_t> game_known_disc_crc32;
+     std::string disc_speed;   /* "1x" | "2x" | "4x" | "instant" */
+     int        instant_rate  = 0;   /* 0 = cdrom.c built-in default */
+     std::vector<PSXRecompV4::RuntimeConfig::WarmCdRoute> warm_cd_routes;
+@@ -19511,6 +19537,7 @@ int main(int argc, char** argv) {
+             apply_offline_pad_count(game_players, multitap_enabled);
+             game_has_disc_crc = gc.has_disc_crc;
+             game_disc_crc     = gc.disc_crc;
++            game_known_disc_crc32 = gc.known_disc_crc32;
+             PSXRecompV4::required_disc_sha256() = gc.required_disc_sha256;
+             PSXRecompV4::required_disc_fps() = gc.required_disc_fps;
+             resolved_audio_buffer_ms = gc.runtime.audio_buffer_ms;
+@@ -20826,15 +20853,19 @@ int main(int argc, char** argv) {
+         g_lnch_expected_serial = game_id;
+         g_lnch_expected_crc = game_disc_crc;
+         g_lnch_has_crc = game_has_disc_crc;
++        g_lnch_known_crc32 = game_known_disc_crc32;
+         g_lnch_argv0 = argv[0];
+         const auto disc = disc_override_path
+             ? normalize_disc_path_for_launch(disc_override_path) : resolved_disc;
+         RecompLauncherCDiscVerify verdict{};
+         const int handled = ae_disc_verify(disc.string().c_str(), &verdict);
+-        std::printf("launcher-disc-check expected=%s serial=%s verdict=%d iso=%d handoff=%d crc_required=%d config=%s\n",
++        std::printf("launcher-disc-check expected=%s serial=%s verdict=%d iso=%d handoff=%d crc_required=%d known_crc=%zu config=%s\n",
+             game_id.c_str(), verdict.serial, verdict.verdict, verdict.iso_ok,
+             verdict.profile_handoff, game_has_disc_crc ? 1 : 0,
++            g_lnch_known_crc32.size(),
+             game_config_path ? game_config_path : "");
++        std::printf("launcher-disc-crc computed=%d crc=%08x in_list=%d\n",
++            verdict.crc_computed, verdict.crc, verdict.crc_in_known_list);
+         return handled && verdict.verdict == 1 && verdict.iso_ok && !verdict.profile_handoff ? 0 : 1;
+     }
+     /* Integrated recomp-ui launcher: shown in its own GL window before the emulator
+@@ -24086,7 +24117,10 @@ session_reboot:
+       }
+     }
+ 
+-    std::fprintf(stdout, "psxrecomp runtime: execution completed, PC=0x%08X\n", cpu.pc);
++    std::fprintf(stdout, "psxrecomp runtime: ABNORMAL EXIT - top-level dispatch returned PC=0x%08X "
++                         "(guest published a null PC; not a normal quit). ra=0x%08X sp=0x%08X. "
++                         "See psx_cps_exit_trace.json for the dispatch tail and stack.\n",
++                 cpu.pc, cpu.gpr[31], cpu.gpr[29]);
+     { extern uint64_t g_slice_fired, g_slice_irq_taken, g_dirty_ram_insns_run;
+       extern uint32_t g_slice_exit_pc, g_slice_exit_reason, g_slice_exit_iter;
+       extern uint32_t g_slice_exit_dispatchable, g_slice_exit_dirty, g_slice_exit_in_text, g_slice_exit_want;
+@@ -24164,6 +24198,7 @@ soft_return_lobby:
+         g_lnch_expected_serial = game_id;
+         g_lnch_expected_crc = game_disc_crc;
+         g_lnch_has_crc = game_has_disc_crc;
++        g_lnch_known_crc32 = game_known_disc_crc32;
+         g_lnch_argv0 = argv[0];
+         g_lnch_netplay_game_name = game_name.empty() ? "PSX" : game_name;
+         psx_lobby_set_max_slots(game_players);

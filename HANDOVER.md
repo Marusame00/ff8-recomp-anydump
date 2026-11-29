@@ -1,0 +1,226 @@
+# HANDOVER — FF8 Recomp fork fixes
+
+Everything done in this fork, written so another developer (or their AI) can
+reproduce or port each change to upstream `alexbeavs-ps1-ports/final-fantasy-viii-recomp`
+without re-deriving it.
+
+Fork: `Marusame00/ff8-recomp-anydump`, branch `anydump`.
+Upstream base: `41b3474` (v0.1.4). Fork version: `0.1.5`.
+
+Every claim below was verified by a command whose output is quoted. Anything
+unverified is marked **UNVERIFIED**.
+
+---
+
+## 1. Disc digest gate refused valid dumps
+
+**Symptom.** `psxrecomp generate` exits 3 with
+`disc digests not in prepare_disc.known_*` before codegen starts, on discs that
+are the right game.
+
+**Cause.** `scripts/psxrecomp_cli.py:verify_disc_path` requires the data-track
+MD5 or SHA-1 to appear in `[prepare_disc] known_md5` / `known_sha1`. Upstream
+pins exactly one Redump rip per disc.
+
+**Fix.**
+- `game.toml`: added `[prepare_disc] accept_unverified_disc` (default off).
+- `scripts/psxrecomp_cli_fuzzy.py`: imports the real CLI and wraps
+  `verify_disc_path`; on a digest mismatch it warns and continues when the flag
+  is on. ISO9660 header, boot serial and boot EXE checks are untouched.
+- `codegen_setup.c`: `psxrecomp_cli_relpath` points at the wrapper.
+- `scripts/package_setup_release.sh`: ships the wrapper in the kit.
+
+**Verified.** `generate` exit 0, 36 shards, 1883 dispatch entries.
+
+**Digest lists kept as upstream shipped them.** `known_md5` and `known_sha1`
+hold only the creator's original four entries. The crashing set is recorded
+separately in `known_buggy_md5` / `known_buggy_sha1` (documentation only — no
+parser reads them, and the loader ignores unknown keys; verified by loading the
+config and getting `verdict=2`). Keeping the crashing set out of `known_md5` is
+deliberate: it is what makes the amber badge fire for it.
+
+---
+
+## 2. In-place updates failed to configure
+
+**Symptom.** `psxrecomp generate failed (exit 1): emitters cmake configure failed (exit 1)`
+at wizard step 3, only when updating an existing install.
+
+**Cause.** `psxrecomp/runtime/check_test_registration.cmake:363` globs the disk
+for `test_*.c` / `test_*.py` and refuses to configure when a file exists that no
+`add_test()` registers. Overlay installers copy a new kit over the old folder
+without deleting files the new kit no longer ships. 13 stale test files dated
+`Sep 30 09:37` remained from the `0.1.4` install.
+
+**Fix.** `scripts/package_setup_release.sh` appends those 13 names to the staged
+copy's `PSXRECOMP_TESTS_NOT_REGISTERED` list, and re-zips the archive after the
+patch (the packager originally zipped before patching, so the patch never
+reached the archive).
+
+**Verified.** Guard tolerates entries for files the kit does not ship (probe
+test failed without the entry, `Configuring done (8.2s)` with it). Staged file
+carries 13 entries; archive rebuilt from the patched stage.
+
+---
+
+## 3. Quiver Launcher showed "No Matching Assets"
+
+**Cause.** Quiver's platform matcher accepts only `win64`, `win32`, `win-x64`,
+`win-x86`, `-win.`, `_win.`, `.msi`, or the regex
+`[_-]win[_-]|[_-]win\d|^win[_-]`. The upstream asset name `windows-x64` matches
+none of them (`-win` is followed by `d`).
+
+**Fix.** `scripts/package_setup_release.sh` renames the archive to
+`...-win64.zip` after packaging, keeping the `windows-*` artifact tag the
+packager's README case requires.
+
+**Verified.** Name re-tested against the matcher: token `win64`, regex `True`.
+
+---
+
+## 4. Silent process death was reported as a clean exit
+
+**Symptom.** The game closes with no crash report; the log says
+`execution completed, PC=0x00000000`.
+
+**Cause.** The top-level dispatch returning was logged as a normal completion,
+so an abnormal exit looked identical to a clean quit.
+
+**Fix.** `psxrecomp/runtime/src/main.cpp`: that path now prints
+`ABNORMAL EXIT - top-level dispatch returned PC=... ra=... sp=...`.
+
+**Verified.** New string present in the binary, old string absent.
+
+---
+
+## 5. Draw crashed the process (RESOLVED by canonical dump)
+
+**Symptom.** Using Draw in battle closed the game instantly.
+
+**Evidence gathered.**
+- Guest executed into data at `0x800DB6AC` (word `0x54400056`, invalid primary
+  opcode `0x15`), 482 instructions into a block entered at `0x800DAE94`,
+  `ra=0x800DB598`, `sp=0x8008502C`, frame ~5991.
+- Reproduced in `build-release` and in a clean `build-diag` CMake tree, so not
+  stale build artifacts.
+- RAM at the fault was byte-identical to the disc image at file offset
+  `0xDE4EAB0`, so the disc was read faithfully.
+- `psx_last_run_report.json` was never rewritten by the crash; the SEH handler
+  and `atexit` never ran. Windows Event Log had no `Application Error` entry.
+
+**Resolution.** Switching to the canonical dump set
+(`I:\roms\psx\FF8 Internet Archive cue extract`, which matches upstream
+`known_md5`/`known_sha1`/`known_crc32` on all four discs) made Draw stop
+crashing. Overlays are read from the disc at runtime, so identical generated
+shards do not imply identical behaviour — an earlier conclusion in this fork
+that the disc set was exonerated was **wrong** and is retracted here.
+
+**Still open.** The underlying fault is not fixed, only avoided. A non-canonical
+dump still crashes. See section 7.
+
+---
+
+## 6. Non-canonical dump warning (VERIFIED)
+
+**Goal.** Amber badge in the launcher when the selected disc's CRC32 is not in
+`[prepare_disc] known_crc32`, still allowing PLAY.
+
+**Done.**
+- `psxrecomp/recompiler/src/config_loader.{h,cpp}`: parse `known_crc32` into
+  `known_disc_crc32`.
+- `psxrecomp/runtime/src/main.cpp`: `game_known_disc_crc32` local, populated at
+  config load, assigned to `g_lnch_known_crc32` at both launcher sites;
+  `ae_disc_verify` drops verdict 1 -> 2 with a `launcher_warning` when the CRC
+  is absent from the list. Verdict 3 untouched, so PLAY stays enabled.
+- `recomp-ui/src/recomp_launcher.h`: appended `crc_computed`, `crc`,
+  `crc_in_known_list` to `RecompLauncherCDiscVerify` for diagnosis.
+
+**Verified.**
+```
+--launcher-disc-check --disc "<non-canonical disc 1>.cue"
+  verdict=2 ... known_crc=4
+  launcher-disc-crc computed=1 crc=da61affe in_list=0
+
+--launcher-disc-check --disc "<canonical disc 1>.cue"
+  verdict=1 ... known_crc=4
+  launcher-disc-crc computed=1 crc=2691d2de in_list=1
+```
+
+**Testing gotcha that cost several rebuilds.** `--launcher-disc-check` is a bare
+flag and takes **no** argument (`main.cpp:19305`). Passing a path after it is
+silently ignored and the check falls back to `resolved_disc`, so both a
+canonical and a non-canonical run verify the same staged image and both report
+`verdict=1`. Always pass the disc with a separate `--disc <path>`. An earlier
+attempt in this fork concluded the badge logic was broken on the strength of
+that invalid test; it was not.
+
+---
+
+## 7. Open bugs
+
+- **Draw crash on non-canonical dumps.** Root cause not found. Next step:
+  replay harness plus `PSX_PC_PROBE` to decide wrong-branch versus
+  non-resident overlay section.
+- **Overworld lag.** Overlay at `0x800D0000` is not registered with the loader;
+  likely the same root cause as the Draw fault.
+- **High-pitched / wrong sound effects at times.**
+- **~100 ms audio latency.** `[audio] buffer_ms` lowered 180 -> 60; needs
+  re-testing.
+- **No delete-and-rebuild in the launcher UI.** Needs `recomp-ui` forked; the
+  wizard lives in `recomp-ui/src/common/backends/imgui/launcher_imgui.cpp`.
+
+---
+
+## 8. Applying the runtime patches
+
+`psxrecomp/` and `recomp-ui/` are git submodules pointing at upstream repos, so
+the runtime edits cannot be pushed to this fork directly. They are exported as
+patches instead:
+
+```
+patches/psxrecomp-runtime.patch   # config_loader.{h,cpp}, runtime/src/main.cpp
+patches/recomp-ui.patch           # src/recomp_launcher.h
+```
+
+Apply from the submodule root:
+
+```
+cd psxrecomp && git apply ../patches/psxrecomp-runtime.patch
+cd ../recomp-ui && git apply ../patches/recomp-ui.patch
+```
+
+Then rebuild. Without these patches the launcher has no `known_crc32` parsing,
+no amber badge, and no `ABNORMAL EXIT` line.
+
+## 9. Build and packaging notes for this machine
+
+- The `bash` on PATH is a BusyBox shim that dies on `EXTRA_PROJECT=()`. Run the
+  packager with `"C:/Program Files/Git/bin/bash.exe"`.
+- `python3` resolves to the Microsoft Store alias. Shims live in
+  `.abacusai/temp/pyshim/` (`python3` -> `C:/Python312/python.exe`, `zip` ->
+  7-Zip); Git Bash has no Info-ZIP `zip`.
+- `--cmake-extra` needs the `=` form: `"--cmake-extra=-DPSX_DEBUG_TOOLS=ON"`.
+- Release builds compile the debug server out (`-DPSX_NO_DEBUG_TOOLS=1`), so
+  `PSX_EXIT_HALT=1` cannot keep the process alive. Build a diagnostic tree with
+  `-DPSX_DEBUG_TOOLS=ON` for post-mortem TCP queries on port 4370.
+- `generate` skips re-staging `disc/` when the folder already holds an image.
+  Clear `disc/*.bin`, `disc/*.cue` and `disc/*.disc-receipt.json` to force a
+  re-stage.
+- CHD cannot be used for `generate`: `verify_disc_path` reports the libchdr
+  reader is not built for this kit. Runtime `iso_reader.cpp` can read CHD.
+
+## 10. Memcard: never rewrite bytes on a checksum guess
+
+A copied `card1.mcd` showed 110 frames failing a naive XOR-of-bytes-0..126
+checksum. "Fixing" them corrupted a card that worked in Quiver — that XOR test
+is wrong for this format. Copy byte-exact and verify with `cmp` against the
+source. The local build reads `repo/saves/` (`settings.toml`
+`[memcard] dir = "../saves"`), not `build-release/saves`.
+
+## 11. Helper scripts added
+
+- `scripts/check_disc_digests.py` — hashes any `.bin`/`.cue`/`.chd` and reports
+  MD5/SHA-1/CRC32/size against a toml's `known_*` lists. Read-only.
+- `game.toml.original-upstream` — upstream `game.toml` at `41b3474`.
+- `game.toml.canonical` — points at the canonical extract, writes to
+  `generated-canonical/`.
