@@ -161,8 +161,9 @@ that invalid test; it was not.
 - **Draw crash on non-canonical dumps.** Root cause not found. Next step:
   replay harness plus `PSX_PC_PROBE` to decide wrong-branch versus
   non-resident overlay section.
-- **Overworld lag.** Overlay at `0x800D0000` is not registered with the loader;
-  likely the same root cause as the Draw fault.
+- **Overworld lag.** Root cause found: the shipped kit contained no
+  `overlay_toolchain/`, so overlay autocompile never ran and `cache/` stayed
+  empty. See section 12.
 - **High-pitched / wrong sound effects at times.**
 - **~100 ms audio latency.** `[audio] buffer_ms` lowered 180 -> 60; needs
   re-testing.
@@ -224,3 +225,62 @@ source. The local build reads `repo/saves/` (`settings.toml`
 - `game.toml.original-upstream` — upstream `game.toml` at `41b3474`.
 - `game.toml.canonical` — points at the canonical extract, writes to
   `generated-canonical/`.
+
+## 12. Overlay autocompile never ran: the kit shipped no toolchain (FIXED)
+
+**Symptom.** `cache/SLUS-00892/` in the installed kit held 0 files, and the
+run report showed the game running almost entirely in the dirty-RAM
+interpreter (`interpreter/insns_run = 1,932,325,354` against
+`native_handoffs = 78,501`, `text_guard/native_blocked = 51,524,532`,
+`text_guard/diverged_pages = 37`). Overworld and battle lag followed from that.
+
+**Root cause.** The runtime only enables overlay autocompile when it finds a
+toolchain beside its own exe:
+
+- `runtime/src/main.cpp`: `tk_dir = exe_dir / "overlay_toolchain"`,
+  `tk_present = exists(tk_dir / "python" / "python.exe")` (plus a codegen-hash
+  check). With `tk_present == false` and no `overlay_autocompile_cmd` in
+  `game.toml`, `ac_cmd` stays null, so `autocompile_configure()` is never
+  called, `overlay_autocapture_set_enabled(1)` is never reached, and nothing
+  ever writes a shard into `cache/`.
+
+The CLI stages that directory beside the built product
+(`psxrecomp_cli.py: stage_overlay_toolchain_for_product`), so every
+`build-*/` tree has it and autocompiles fine. The packager
+(`psxrecomp/tools/package_setup_host.sh`) copied only the `.exe`, sibling
+DLLs, `assets/`, `mods/` and the project files into the stage — it never
+copied `overlay_toolchain/`. The released zip therefore had zero
+`overlay_toolchain` entries, and every installed kit ran overlays interpreted.
+
+**Evidence.**
+
+| Tree | `overlay_toolchain/` beside exe | files in `cache/SLUS-00892/` |
+| --- | --- | --- |
+| `build-release/` | yes | 249 |
+| `build-canonical/` | yes | 320 |
+| `build-diag/` | yes | 177 |
+| installed 0.1.6 kit | **no** | **0** |
+
+Startup log from the installed kit before the fix: no `gcc tier` line, no
+`overlay autocompile enabled` line. After copying `overlay_toolchain/` in:
+
+```
+psxrecomp: gcc tier using bundled toolchain (...\overlay_toolchain) with ...clang.exe
+psxrecomp: overlay autocompile interpreter: ...\overlay_toolchain\python\python.exe
+psxrecomp: overlay autocompile enabled (gcc); cache=...
+```
+
+**Fix.** `psxrecomp/tools/package_setup_host.sh` now stages
+`${EXE_DIR}/overlay_toolchain/` into the stage root (rsync, `cp -a`
+fallback), warns instead of failing when a title has none, and prints the
+staged file count. It lands in `patches/psxrecomp-runtime.patch`, which
+applies clean on a pristine `578bd3be` worktree. The stage is zipped after
+all staging, so no wrapper change was needed.
+
+**Cost.** The toolchain is 32.7 MB (20.1 MB embedded CPython, 3.6 MB
+`psxrecomp-game.exe`, 3.2 MB `psxrecomp-bios.exe`, 2.4 MB headers, 1.9 MB
+tcc, 0.9 MB recompiler), so the kit grows from ~54 MB to ~87 MB.
+
+**For an existing install.** Copy `overlay_toolchain/` from any `build-*/`
+tree next to `Final_Fantasy_VIII_Recompiled.exe`; no rebuild is needed, the
+codegen hash already matches the exe it was staged for.

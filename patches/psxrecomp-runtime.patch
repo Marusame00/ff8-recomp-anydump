@@ -154,3 +154,55 @@ index 2b9f7ba7..1b9f7a5e 100644
          g_lnch_argv0 = argv[0];
          g_lnch_netplay_game_name = game_name.empty() ? "PSX" : game_name;
          psx_lobby_set_max_slots(game_players);
+diff --git a/tools/package_setup_host.sh b/tools/package_setup_host.sh
+index a6e9e90d..359afdf2 100644
+--- a/tools/package_setup_host.sh
++++ b/tools/package_setup_host.sh
+@@ -399,6 +399,47 @@ if [[ ! -f "${STAGE}/assets/img/boxart.tga" && -f "${ROOT}/launcher_assets/img/b
+   cp -a "${ROOT}/launcher_assets/img/boxart.tga" "${STAGE}/assets/img/boxart.tga"
+ fi
+ 
++# Overlay autocompile toolchain. The runtime resolves overlay_toolchain/ from
++# the exe's own directory (main.cpp: tk_dir = exe_dir / "overlay_toolchain")
++# and refuses to configure autocompile without it, so a kit that ships only
++# the .exe leaves every overlay dispatch in the dirty-RAM interpreter and
++# cache/ permanently empty (measured 2026-11-30: 249 shards in the build
++# tree, 0 in the installed kit, 1.9e9 interpreted instructions). The CLI
++# stages it beside the built product; ship it at the stage root the same way.
++if [[ -d "${EXE_DIR}/overlay_toolchain" ]]; then
++  mkdir -p "${STAGE}/overlay_toolchain"
++  # compiler.txt names the optimising compiler the build machine had. A player
++  # kit must not carry that absolute path (check_private_paths.sh rejects it,
++  # and it would not resolve on another machine anyway), so copy the tree
++  # without it and re-add it only when it is a path inside the toolchain.
++  if command -v rsync >/dev/null 2>&1; then
++    rsync -a --exclude 'compiler.txt' \
++      "${EXE_DIR}/overlay_toolchain/" "${STAGE}/overlay_toolchain/"
++  else
++    cp -a "${EXE_DIR}/overlay_toolchain/." "${STAGE}/overlay_toolchain/"
++    rm -f "${STAGE}/overlay_toolchain/compiler.txt"
++  fi
++  tk_compiler_line=""
++  if [[ -f "${EXE_DIR}/overlay_toolchain/compiler.txt" ]]; then
++    tk_compiler_line="$(head -n 1 "${EXE_DIR}/overlay_toolchain/compiler.txt" | tr -d '\r\n')"
++  fi
++  case "${tk_compiler_line}" in
++    "")
++      ;;
++    /*|*:*)
++      echo "note: overlay_toolchain/compiler.txt named a build-machine compiler" \
++           "(${tk_compiler_line}); not shipped -- the kit uses the bundled tcc tier" >&2
++      ;;
++    *)
++      printf '%s\n' "${tk_compiler_line}" >"${STAGE}/overlay_toolchain/compiler.txt"
++      echo "staged overlay_toolchain/compiler.txt (${tk_compiler_line})"
++      ;;
++  esac
++  echo "staged overlay_toolchain/ ($(find "${STAGE}/overlay_toolchain" -type f | wc -l | tr -d ' ') file(s))"
++else
++  echo "warn: ${EXE_DIR}/overlay_toolchain missing -- overlays will run interpreted" >&2
++fi
++
+ # Exe-relative runtime data (mods catalog, bezels, ...): the runtime resolves
+ # these from the exe's own directory, so ship them at the stage root exactly
+ # as the build tree staged them. Two things under mods/ belong to the local

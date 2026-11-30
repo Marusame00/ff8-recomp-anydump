@@ -18,23 +18,26 @@
       for overlays, not the recompiled code. Launcher now shows an amber
       "Disc verified (warnings)" badge plus a "Disc is not the canonical dump"
       notice for non-canonical rips, and still allows play.
-- [ ] **Overworld lag / battle slowdown — root cause identified.** The game runs
-      almost entirely in the dirty-RAM interpreter, not the recompiled native
-      code. From `psx_last_run_report.json` after a 32,696-frame session:
-      `interpreter/insns_run = 1,932,325,354` against only
+- [x] **Overworld lag / battle slowdown — root cause found and fixed in the
+      packager.** The game ran almost entirely in the dirty-RAM interpreter,
+      not the recompiled native code. From `psx_last_run_report.json` after a
+      32,696-frame session: `interpreter/insns_run = 1,932,325,354` against only
       `native_handoffs = 78,501`, with `text_guard/native_blocked = 51,524,532`
       and `text_guard/diverged_pages = 37`. Mechanism: overlays load into the
       text region, those pages diverge from the disc image, and
       `dirty_ram_text_native_ok()` (`memory.c:816`) returns 0 for every dispatch
-      into them, so each one falls back to the interpreter. `cache/` is empty
-      (0 files), so overlay autocompile has produced no native overlays.
-      Not a hardware problem — a 3900X/32GB/3060 is far past what this needs.
-      Next: find why autocompile never populates `cache/`, or make diverged
-      pages native-safe.
-- [ ] **Draw crashes rendering the "????" battle window.** With no magic in
-      stock, Draw opens a window of `????` entries and the process dies while
-      rendering it — before any draw resolves. Distinct from the earlier
-      `0x800DB6AC` fault, which the canonical dump avoided.
+      into them, so each one falls back to the interpreter. `cache/` was empty
+      because the released kit shipped no `overlay_toolchain/`, so the runtime's
+      `tk_present` gate stayed false and autocompile was never configured.
+      `psxrecomp/tools/package_setup_host.sh` now stages the toolchain (minus the
+      build machine's `compiler.txt`). See HANDOVER section 12.
+      Still to do: re-test overworld and battle on a kit built from the fixed
+      packager.
+- [ ] **Draw crashed rendering the "????" battle window — non-canonical dump
+      only.** With no magic in stock, Draw opens a window of `????` entries and
+      the process died while rendering it, before any draw resolved. On the
+      canonical dump Draw works. Same class as the `0x800DB6AC` fault: avoided
+      by the canonical set, root cause not fixed.
 - [ ] **High-pitched / wrong sound effects at times.**
 - [ ] **~100 ms audio latency.** `[audio] buffer_ms` lowered 180 -> 60 in
       `game.toml`; needs re-testing to confirm it helped.
