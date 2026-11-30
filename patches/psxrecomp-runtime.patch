@@ -154,6 +154,45 @@ index 2b9f7ba7..1b9f7a5e 100644
          g_lnch_argv0 = argv[0];
          g_lnch_netplay_game_name = game_name.empty() ? "PSX" : game_name;
          psx_lobby_set_max_slots(game_players);
+diff --git a/tools/compile_overlays.py b/tools/compile_overlays.py
+index ead24ec0..74057158 100644
+--- a/tools/compile_overlays.py
++++ b/tools/compile_overlays.py
+@@ -6381,12 +6381,21 @@ def _compile_dll_tcc(c_path: str, out_dll: str, include_dirs, flavor: int,
+     return True
+ 
+ 
++# Generated region C at or above this size is compiled at -O0 by default. The
++# guest runs an overlay in the dirty interpreter until its DLL is published, so
++# the compile time IS the interpreted window: FF8's 10.6 MB shard takes ~46 s
++# at -O2 and ~2 s at -O0 with the bundled clang (5.06 MB DLL vs 2.40 MB). An
++# explicit optimization argument still wins, and tcc keeps its own path.
++LARGE_SHARD_O0_BYTES = 2 << 20
++
++
+ def _validate_overlay_optimization(optimization: str, compiler: str) -> None:
+     if optimization not in ('-O0', '-O2'):
+         raise ValueError('overlay optimization must be -O0 or -O2')
+     if compiler == 'tcc' and optimization != '-O2':
+         raise ValueError('TinyCC does not support proof optimization overrides')
+ 
++
+ def _compile_dll_direct(c_path: str, out_dll: str, include_dirs: list[str],
+                         gcc: str = 'gcc', flavor: int = 0,
+                         compiler: str = 'gcc', tcc: str = 'tcc',
+@@ -6397,6 +6406,12 @@ def _compile_dll_direct(c_path: str, out_dll: str, include_dirs: list[str],
+         print(f'  COMPILE ERROR: {exc}')
+         return False
+     import platform
++    if optimization == '-O2' and compiler != 'tcc':
++        try:
++            if os.path.getsize(c_path) >= LARGE_SHARD_O0_BYTES:
++                optimization = '-O0'
++        except OSError:
++            pass
+     # Absolute paths (interpreter flavor) for EVERY path the native compiler
+     # touches — see native_path's docstring for the two rules and the
+     # 2026-07-15 MSYS-python incident they encode.
 diff --git a/tools/package_setup_host.sh b/tools/package_setup_host.sh
 index a6e9e90d..359afdf2 100644
 --- a/tools/package_setup_host.sh

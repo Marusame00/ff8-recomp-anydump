@@ -284,3 +284,53 @@ tcc, 0.9 MB recompiler), so the kit grows from ~54 MB to ~87 MB.
 **For an existing install.** Copy `overlay_toolchain/` from any `build-*/`
 tree next to `Final_Fantasy_VIII_Recompiled.exe`; no rebuild is needed, the
 codegen hash already matches the exe it was staged for.
+
+## 13. Overlay compile time is the interpreted window (FIXED, needs playtest)
+
+**Symptom.** With section 12 fixed the cache fills and overlays do go native,
+but the first entry into each new overlay is still slow — Balamb Garden
+interior, Balamb town, the world map — and it clears permanently after a
+battle, because the battle reloads the field overlay and it now finds its DLL.
+Geometry-heavy scenes make it obvious; a top-down camera hides it.
+
+**Mechanism.** The guest executes an overlay in the dirty-RAM interpreter until
+`compile_overlays.py` publishes that region's DLL. The compile time is
+therefore the interpreted window, and one region dominates: FF8's
+`C1B38B53_patched.c` is 10.6 MB of generated C.
+
+**Measurement** (this machine, bundled clang 22, same source file, same flags):
+
+| Optimization | Wall time | DLL size |
+|---|---|---|
+| `-O2` (was the default) | 46 s | 5,058,048 B |
+| `-O0` | 1.8 s | 2,399,744 B |
+
+Observed live in the cache during one session: one shard 18 s
+(19:01:34 → 19:01:52), the 10.6 MB shard 67 s (19:02:06 → 19:03:13). The cache
+grew from 29 files / 6 DLL shards to 347 files / 85 DLL shards while the player
+moved between areas.
+
+**Fix.** `psxrecomp/tools/compile_overlays.py`: new module constant
+`LARGE_SHARD_O0_BYTES = 2 << 20`, and `_compile_dll_direct()` downgrades a
+default `-O2` request to `-O0` when the generated C is at or above it. An
+explicit `optimization` argument still wins, and the tcc tier keeps its own
+path. `-O0` is already an accepted value in `_validate_overlay_optimization`,
+so no new code path is introduced.
+
+**Verification.** `_compile_dll_direct()` called with the default `-O2` on the
+cached 10.6 MB shard now emits `-O0` and finishes in 1.8 s (log line quoted
+above). Not yet verified: that the `-O0` DLLs load and run correctly in game,
+and what they cost at runtime versus `-O2`. `-O0` native code is slower than
+`-O2` native code but still far faster than the interpreter, so the trade is
+expected to win; confirm with `frame_perf` before shipping.
+
+**For an existing install.** Replace `overlay_toolchain/compile_overlays.py`
+with the updated file (atomic move, no rebuild needed). Shards already in
+`cache/` stay as they are; only new regions compile at `-O0`. To force a
+region to recompile, delete its `*_patched.c` / `*.dll` / `*.ranges` triple.
+
+**Measuring it.** `scripts/perf_probe.py` queries the debug server
+(`127.0.0.1:4380`, `PSX_DEBUG_TOOLS` build, i.e. `build-diag`) for
+`frame_perf`, which separates `emu_cpu_ms` from `scene_gpu_ms`,
+`present_gpu_ms`, `prims_avg`, `per_prim_us` and `batches_avg`. That
+distinguishes a CPU-bound frame from a draw-call-bound one instead of guessing.

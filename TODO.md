@@ -31,8 +31,20 @@
       `tk_present` gate stayed false and autocompile was never configured.
       `psxrecomp/tools/package_setup_host.sh` now stages the toolchain (minus the
       build machine's `compiler.txt`). See HANDOVER section 12.
-      Still to do: re-test overworld and battle on a kit built from the fixed
-      packager.
+      Re-tested on the fixed kit (playtest 2026-11-30): the cache fills and
+      overlays do go native, but the first entry into each new overlay is still
+      slow, and it clears for good after a battle reloads the field overlay.
+      Cause: the guest runs an overlay in the interpreter until its DLL is
+      published, and the compile is the window. Measured on this machine with
+      the bundled clang, FF8's 10.6 MB region C: 46 s at `-O2`, 1.8 s at `-O0`.
+      `compile_overlays.py` now compiles shards at or above
+      `LARGE_SHARD_O0_BYTES` (2 MB) at `-O0` unless the caller asks otherwise.
+      Still to do: re-test overworld and battle with the `-O0` shards.
+- [ ] **Crunchy audio in battles with several enemies, worse with more.**
+      Same class as the lag: more enemies means more interpreted overlay code
+      and longer frames, and `[audio] buffer_ms = 60` leaves too little slack,
+      so the SPU underruns. Expected to improve once the `-O0` shards land;
+      if it survives that, raise `buffer_ms` before touching the mixer.
 - [ ] **Draw crashed rendering the "????" battle window — non-canonical dump
       only.** With no magic in stock, Draw opens a window of `????` entries and
       the process died while rendering it, before any draw resolved. On the
